@@ -1,0 +1,11 @@
+{
+  "pfsense_url": "https://127.0.0.1",
+  "pfsense_api_key": "PASTE_PFREST_API_KEY",
+  "pfsense_verify_tls": false,
+  "pia_username": "p1234567",
+  "pia_password": "PASTE_PIA_PASSWORD",
+  "region_id": "ca_toronto",
+  "setup_name": "PIA",
+  "port_forward": false,
+  "_note": "For a PIA dedicated IP, add \"dip_token\": \"...\" (region_id is then ignored). Optional: \"port_alias\" (default <setup_name>_PORT) and \"port_hook\": a script run as <hook> <port> <tunnel> whenever the forwarded port changes. --setup adds tunnel_name, interface_id and gateway_name here."
+}
