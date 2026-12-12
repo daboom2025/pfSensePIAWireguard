@@ -36,7 +36,7 @@ The PIA side follows that project's approach; the firewall side uses pfrest inst
 
 - pfSense with the WireGuard package. Tested on pfSense CE **2.8.1**.
 - [pfrest](https://github.com/pfrest/pfSense-pkg-RESTAPI) (REST API v2) with an API key.
-  Tested on pfrest **Current Versionv2.11.1**.
+  Tested on pfrest ****v2.11.1****.
 - Nothing else: the script uses only Python's standard library and the `python3.11` that pfSense
   2.8 already ships.
 
@@ -219,7 +219,7 @@ never completes, `reply-to` is missing and replies are leaving through WAN.
 
 `/api/v2/status/wireguard/peers` only returns the first tunnel's peers when you have more than one
 WireGuard tunnel, so the script reads handshakes from `/api/v2/status/wireguard/tunnels` instead.
-Reported upstream: Reported upstream: [pfrest#989](https://github.com/pfrest/pfSense-pkg-RESTAPI/issues/989).
+Reported upstream: [pfrest#989](https://github.com/pfrest/pfSense-pkg-RESTAPI/issues/989).
 
 ## Credits
 
