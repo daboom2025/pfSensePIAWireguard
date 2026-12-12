@@ -36,7 +36,7 @@ The PIA side follows that project's approach; the firewall side uses pfrest inst
 
 - pfSense with the WireGuard package. Tested on pfSense CE **2.8.1**.
 - [pfrest](https://github.com/pfrest/pfSense-pkg-RESTAPI) (REST API v2) with an API key.
-  Tested on pfrest ****v2.11.1****.
+  Tested on pfrest **v2.11.1**.
 - Nothing else: the script uses only Python's standard library and the `python3.11` that pfSense
   2.8 already ships.
 
