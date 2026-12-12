@@ -195,6 +195,35 @@ pfctl -sr | grep reply-to
 If a port checker can reach the tunnel (you'll see SYNs with `tcpdump -ni tun_wg0`) but the connection
 never completes, `reply-to` is missing and replies are leaving through WAN.
 
+## Upgrading pfSense
+
+pfrest isn't in Netgate's package catalog, so **a pfSense upgrade removes it and won't put it back**.
+pfrest's own install guide says to reinstall it after every pfSense update. Packages from Netgate's
+catalog (WireGuard, Cron) are reinstalled by the upgrade itself.
+
+Until pfrest is back, cron keeps running the script but every API call fails: the script logs errors
+and changes nothing. The tunnel keeps running as it was, but nothing repairs it if PIA changes
+something in the meantime.
+
+After upgrading:
+
+1. Reinstall pfrest for the new version, from the pfSense shell. For pfSense CE:
+   ```
+   pkg-static add https://github.com/pfrest/pfSense-pkg-RESTAPI/releases/latest/download/pfSense-X.Y.Z-pkg-RESTAPI.pkg
+   ```
+   Replace `X.Y.Z` with your new pfSense version, e.g. `2.8.1`. pfSense Plus and other versions use
+   different filenames; see pfrest's [install guide](https://pfrest.org/INSTALL_AND_CONFIG/) and
+   [releases](https://github.com/pfrest/pfSense-pkg-RESTAPI/releases).
+2. Check **System → REST API**: your settings and API key should still be there. If the key is gone,
+   create a new one and put it in `pia_pfrest.json`.
+3. Check which Python the new pfSense ships: `ls /usr/local/bin/python3*`. If it's no longer
+   `python3.11`, update the path in your cron job.
+4. Test: `/usr/local/bin/python3.11 /root/pia/pia_pfrest.py -v` should say `Tunnel is up, nothing to do`.
+
+`/root/pia/` (script, config, state, log) isn't touched by an upgrade.
+
+To update pfrest itself between pfSense upgrades, use `pfsense-restapi update`.
+
 ## Files
 
 | File | |
