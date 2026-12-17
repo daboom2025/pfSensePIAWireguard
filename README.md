@@ -245,10 +245,11 @@ To update pfrest itself between pfSense upgrades, use `pfsense-restapi update`.
 | `Still no handshake even with a new key` | PIA isn't answering this tunnel at all. Check that WireGuard traffic leaves the WAN you expect (`pfctl -ss \| grep <server ip>`), then PIA's status page or support. |
 
 ## Known pfrest issue
+`/api/v2/status/wireguard/peers` only returns the first tunnel's peers when there's more than one
+WireGuard tunnel in pfrest v2.11.1 and earlier ([pfrest#989](https://github.com/pfrest/pfSense-pkg-RESTAPI/issues/989),
+fixed upstream after v2.11.1). The script reads handshakes from `/api/v2/status/wireguard/tunnels`
+instead, so it works on any version.
 
-`/api/v2/status/wireguard/peers` only returns the first tunnel's peers when you have more than one
-WireGuard tunnel, so the script reads handshakes from `/api/v2/status/wireguard/tunnels` instead.
-Reported upstream: [pfrest#989](https://github.com/pfrest/pfSense-pkg-RESTAPI/issues/989).
 
 ## Credits
 
