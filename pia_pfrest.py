@@ -154,6 +154,10 @@ def pia_add_key(cfg, server, pubkey, token):
 
 # --------------------------------------------------------------------------- pfSense side
 
+class PfRestError(RuntimeError):
+    """A pfrest call failed; main() logs it as one line instead of a traceback."""
+
+
 class PfRest:
     def __init__(self, cfg, dry_run):
         self.base = cfg["pfsense_url"].rstrip("/")
@@ -174,7 +178,13 @@ class PfRest:
         except ValueError:
             resp = {"message": text[:300]}
         if code != 200:
-            raise RuntimeError(f"{method} {path} -> {code}: {resp.get('message')}")
+            msg = str(resp.get("message") or "")
+            if code == 404 and msg.lstrip().startswith("<"):
+                raise PfRestError(f"{method} {path} -> 404: the pfSense REST API isn't answering. Is the pfrest package "
+                                  f"installed? pfSense upgrades remove it - reinstall it (see README, Upgrading pfSense)")
+            if code == 401:
+                raise PfRestError(f"{method} {path} -> 401: pfrest rejected the API key - check pfsense_api_key")
+            raise PfRestError(f"{method} {path} -> {code}: {msg[:300]}")
         return resp.get("data")
 
     def get(self, path, **params):
@@ -237,16 +247,23 @@ def routed_ips_elsewhere(own_tunnel):
     ips = set()
     for line in out.splitlines():
         cols = line.split()
-        if len(cols) >= 6 and cols[0][0].isdigit() and "/" not in cols[0] and cols[-1] not in (own_tunnel, "lo0"):
+        # netstat -rnW columns: Destination Gateway Flags Use Mtu Netif [Expire]
+        if len(cols) >= 6 and cols[0][0].isdigit() and "/" not in cols[0] and cols[5] not in (own_tunnel, "lo0"):
             ips.add(cols[0])
     return ips
 
 
 def gateway_ips_in_use(pf, own_gateway_name=None, own_tunnel=None):
     """Gateway IPs another tunnel/gateway already uses - two PIA tunnels can't share one server_vip.
-    Checks configured gateways and, when running on pfSense, live routes (catches leftovers)."""
-    ips = {g.get("gateway") for g in pf.get("/api/v2/routing/gateways") or [] if g.get("name") != own_gateway_name}
-    return ips | routed_ips_elsewhere(own_tunnel)
+    Checks configured gateways and, when running on pfSense, live routes (catches leftovers).
+    Our own gateway's current IP never counts: keeping it is never a clash."""
+    gws = pf.get("/api/v2/routing/gateways") or []
+    own_ip = next((g.get("gateway") for g in gws if g.get("name") == own_gateway_name), None)
+    ips = {g.get("gateway") for g in gws if g.get("name") != own_gateway_name}
+    ips |= routed_ips_elsewhere(own_tunnel)
+    ips.discard(own_ip)
+    ips.discard(None)
+    return ips
 
 
 def register_with_pia(cfg, pubkey, avoid_vips=()):
@@ -263,6 +280,12 @@ def register_with_pia(cfg, pubkey, avoid_vips=()):
             log.warning("  failed: %s", e)
             continue
         if info["server_vip"] in avoid_vips:
+            if cfg.get("dip_token"):
+                # A dedicated IP has exactly one server, and registering has already moved PIA's side to the new
+                # settings - skipping it would leave the tunnel broken. Use it and say so.
+                log.warning("  gateway IP %s is also used by another gateway here - using it anyway (dedicated IP "
+                            "has only this server); check for a conflicting gateway", info["server_vip"])
+                return info, cand
             log.warning("  gateway IP %s is already used by another tunnel here - trying the next server",
                         info["server_vip"])
             continue
@@ -418,10 +441,10 @@ def wait_for_handshake(pf, server_key, timeout=30):
     return False
 
 
-def wait_for_gateway(pf, gw_name, expect_src, expect_monitor, timeout=30):
+def wait_for_gateway(pf, gw_name, expect_src, expect_monitor, timeout=30, retries=2):
     """Wait until pfSense's gateway monitor (dpinger) reports the gateway online. If it doesn't, restart gateway
     monitoring once (routing apply) and wait again. Logs dpinger's source/monitor IPs when it stays down."""
-    for attempt in (1, 2):
+    for attempt in range(1, retries + 1):
         deadline = time.time() + timeout
         last = {}
         while time.time() < deadline:
@@ -433,7 +456,7 @@ def wait_for_gateway(pf, gw_name, expect_src, expect_monitor, timeout=30):
         log.warning("Gateway %s still %s after %ss - dpinger is pinging %s from %s (expected %s from %s)",
                     gw_name, last.get("status") or "unknown", timeout, last.get("monitorip"), last.get("srcip"),
                     expect_monitor, expect_src)
-        if attempt == 1:
+        if attempt < retries:
             pf.post("/api/v2/routing/apply", {"async": False}, "restart gateway monitoring")
     log.warning("Gateway %s did not come online - the next run will check again", gw_name)
     return False
@@ -673,7 +696,17 @@ def main():
     # traffic isn't getting through, so treat the tunnel as broken.
     gateway_down = gw_state == "down"
     if handshake_ok and gateway_down:
-        log.warning("Handshake is fresh but pfSense reports %s down - traffic isn't flowing, fixing", gw["name"])
+        log.warning("Handshake is fresh but pfSense reports %s down", gw["name"])
+        if not args.force and not args.dry_run:
+            # Often only the gateway monitor is confused (e.g. after a WAN failover or a blip). Restarting it is
+            # harmless; registering with PIA again is not - PIA hands out a new tunnel IP and the interface bounces.
+            log.info("Restarting gateway monitoring first, before touching PIA")
+            pf.post("/api/v2/routing/apply", {"async": False}, "restart gateway monitoring")
+            if wait_for_gateway(pf, gw["name"], iface.get("ipaddr") if iface else "?",
+                                gw.get("monitor") or gw["gateway"], timeout=30, retries=1):
+                log.info("Gateway is back after restarting monitoring - PIA left alone")
+                return port_forward(pf, cfg, state, state_path)
+            log.warning("Still down - traffic really isn't flowing, registering with PIA again")
     # Port forwarding needs to know which PIA server we're on (tunnels set up before it was enabled don't)
     known = (state.get("server") or {}).get("server_ip") == peer.get("endpoint")
     need_server_name = bool(cfg.get("port_forward")) and not known
@@ -745,4 +778,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except PfRestError as e:
+        log.error("%s", e)
+        sys.exit(1)
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        log.error("Can't reach pfSense or PIA: %s", getattr(e, "reason", e))
+        sys.exit(1)
