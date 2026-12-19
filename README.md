@@ -39,6 +39,7 @@ The PIA side follows that project's approach; the firewall side uses pfrest inst
   Tested on pfrest **v2.11.1**.
 - Nothing else: the script uses only Python's standard library and the `python3.11` that pfSense
   2.8 already ships.
+  "Reported working on pfSense Plus 26.07.2 (by a Netgate forum user)
 
 ## Install
 
